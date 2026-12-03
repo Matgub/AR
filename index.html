@@ -6,26 +6,25 @@
 <title>The Giant Raspberry</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#2a0510;font-family:Georgia,'Times New Roman',serif;color:#fff}
-  video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+  canvas{position:fixed;inset:0;width:100%;height:100%}
   #intro{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:28px;text-align:center;background:radial-gradient(circle at 50% 25%,#c4163f,#3a0614 75%)}
   #intro h1{font-size:2.2rem;font-weight:400;margin:0;line-height:1.1}
   #intro p{max-width:30ch;margin:0;font-size:1.05rem;line-height:1.5;opacity:.92}
   button{font:inherit;font-size:1.1rem;padding:14px 30px;border:0;border-radius:40px;background:#fff;color:#8f0f30;cursor:pointer}
   button:focus-visible,a:focus-visible{outline:3px solid #ffd2dc;outline-offset:3px}
-  #hud{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));background:linear-gradient(transparent,rgba(30,0,10,.75));text-align:center;display:none}
-  #hud a{color:#ffd2dc}
-  #err{color:#ffd2dc;min-height:1.4em}
+  #hud{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));background:linear-gradient(transparent,rgba(30,0,10,.8));text-align:center;display:none;line-height:1.6}
+  #hud a{color:#ffd2dc;margin:0 8px}
+  #err{color:#ffd2dc;min-height:1.4em;max-width:34ch}
 </style>
 </head>
 <body>
 <div id="intro">
-  <h1>A 30-metre raspberry is floating nearby</h1>
+  <h1>Giant raspberries are floating nearby</h1>
   <p>Allow camera, location and motion access, then look up and turn slowly.</p>
-  <button id="go">Find the raspberry</button>
+  <button id="go">Find the raspberries</button>
   <div id="err" role="alert"></div>
 </div>
-<div id="hud"><span id="msg">Locating you…</span><br>
-  <a id="map" target="_blank" rel="noopener">Open in Google Maps</a></div>
+<div id="hud"><span id="msg">Locating you…</span><br><span id="links"></span></div>
 
 <script type="importmap">
 { "imports": {
@@ -38,20 +37,26 @@
 import * as THREE from 'three';
 import * as LocAR from 'locar';
 
-const LAT = 40.712135, LON = -74.014320, HEIGHT = 30; // metres above ground
+const HEIGHT = 30; // metres above ground
+const SPOTS = [
+  { name: 'Raspberry 1', lat: 40.712135, lon: -74.014320 },
+  { name: 'Raspberry 2', lat: 45.403237, lon: -75.787959 }
+];
 const $ = id => document.getElementById(id);
-$('map').href = `https://www.google.com/maps/search/?api=1&query=${LAT},${LON}`;
+$('links').innerHTML = SPOTS.map(s =>
+  `<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}">${s.name} on map</a>`
+).join('');
 
 function berry() {
   const g = new THREE.Group();
   const n = 240, golden = Math.PI * (3 - Math.sqrt(5));
-  const geo = new THREE.SphereGeometry(2.6, 14, 10);
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const inst = new THREE.InstancedMesh(geo, mat, n);
+  const inst = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(2.6, 14, 10),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
   const m = new THREE.Matrix4(), c = new THREE.Color();
   for (let i = 0; i < n; i++) {
     const y = 1 - (i / (n - 1)) * 2, r = Math.sqrt(1 - y * y), t = golden * i;
-    const taper = 0.55 + 0.45 * (y + 1) / 2;          // narrower at the bottom
+    const taper = 0.55 + 0.45 * (y + 1) / 2;
     m.setPosition(Math.cos(t) * r * 11 * taper, y * 12, Math.sin(t) * r * 11 * taper);
     inst.setMatrixAt(i, m);
     inst.setColorAt(i, c.setHSL(0.97 + Math.random() * 0.02, 0.8, 0.38 + Math.random() * 0.1));
@@ -76,8 +81,22 @@ function dist(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+function fail(text) {
+  $('err').textContent = text;
+  $('intro').style.display = 'flex';
+  $('hud').style.display = 'none';
+}
+
 $('go').onclick = async () => {
+  $('err').textContent = '';
   try {
+    // 1. iOS motion permission: must be the first thing inside the tap
+    const DOE = window.DeviceOrientationEvent;
+    if (DOE && typeof DOE.requestPermission === 'function') {
+      const res = await DOE.requestPermission();
+      if (res !== 'granted') throw new Error('Motion access was denied');
+    }
+
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 20000);
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
@@ -87,41 +106,54 @@ $('go').onclick = async () => {
     scene.add(new THREE.AmbientLight(0xffffff, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.5);
     sun.position.set(40, 80, 30); scene.add(sun);
-
-    const locar = new LocAR.LocationBased(scene, camera);
-    const cam = new LocAR.WebcamRenderer(renderer);
-    const controls = new LocAR.DeviceOrientationControls(camera);
     addEventListener('resize', () => {
       renderer.setSize(innerWidth, innerHeight);
       camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     });
 
-    const fruit = berry();
-    let placed = false;
-    locar.on('gpsupdate', pos => {
-      const d = dist(pos.coords.latitude, pos.coords.longitude, LAT, LON);
-      $('msg').textContent = d < 20 ? 'You are right underneath it. Look up!'
-        : d < 600 ? `The raspberry is about ${Math.round(d)} m away. Turn slowly.`
-        : `You are ${(d / 1000).toFixed(1)} km away. Walk to the pin to see it.`;
-      if (!placed) { locar.add(fruit, LON, LAT, HEIGHT); placed = true; }
-    });
-    locar.on('gpserror', e => { $('msg').textContent = 'Location unavailable. Check your permissions.'; });
+    // 2. Camera feed becomes the scene background
+    const webcam = new LocAR.Webcam({ video: { facingMode: 'environment' } }, null);
+    webcam.on('webcamstarted', ev => { scene.background = ev.texture; });
+    webcam.on('webcamerror', e => fail('Camera problem: ' + e.message));
 
-    // Must run inside the tap handler so iOS shows the motion prompt
-    if (typeof controls.connect === 'function') await controls.connect();
+    // 3. Compass / tilt
+    const controls = new LocAR.DeviceOrientationControls(camera, { enablePermissionDialog: false });
+    controls.on('deviceorientationerror', e => fail(e.message));
+    controls.connect();
+
+    // 4. GPS: the berries can only be placed after the first accepted fix
+    const locar = new LocAR.LocationBased(scene, camera, { gpsMinAccuracy: 500 });
+    const berries = [];
+    locar.on('gpsupdate', ({ position }) => {
+      const { latitude, longitude } = position.coords;
+      if (!berries.length) {
+        SPOTS.forEach(s => {
+          const b = berry();
+          locar.add(b, s.lon, s.lat, HEIGHT);
+          berries.push(b);
+        });
+      }
+      const near = SPOTS
+        .map(s => ({ s, d: dist(latitude, longitude, s.lat, s.lon) }))
+        .sort((a, b) => a.d - b.d)[0];
+      $('msg').textContent =
+        near.d < 25 ? `Right underneath ${near.s.name}. Look up!`
+        : near.d < 800 ? `${near.s.name} is about ${Math.round(near.d)} m away. Turn slowly.`
+        : `Nearest raspberry is ${(near.d / 1000).toFixed(1)} km away. Walk to a pin to see it.`;
+    });
+    locar.on('gpserror', () => { $('msg').textContent = 'Location unavailable. Check your permissions.'; });
     locar.startGps();
 
     $('intro').style.display = 'none';
     $('hud').style.display = 'block';
 
     renderer.setAnimationLoop(() => {
-      cam.update();
       controls.update();
-      fruit.rotation.y += 0.002;
+      berries.forEach(b => { b.rotation.y += 0.002; });
       renderer.render(scene, camera);
     });
   } catch (e) {
-    $('err').textContent = 'Could not start: ' + (e.message || e) + '. Allow camera, location and motion access and try again.';
+    fail('Could not start: ' + (e.message || e) + '. Allow camera, location and motion access and try again.');
   }
 };
 </script>
