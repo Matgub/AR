@@ -83,7 +83,7 @@ function watermelon() {
   const R = 8, g = new THREE.Group(); // modelled 16 m wide, then scaled down below
   const layer = (r, depth, color) => {
     const s = new THREE.Shape();
-    s.absArc(0, 0, r, Math.PI, Math.PI * 2, false);
+    s.absarc(0, 0, r, Math.PI, Math.PI * 2, false);
     s.closePath();
     const geo = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 48 });
     geo.translate(0, R, -depth / 2);
