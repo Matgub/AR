@@ -43,7 +43,7 @@ const SPOTS = [
   { name: 'Raspberry 2', kind: 'raspberry', height: 30, lat: 45.403237, lon: -75.787959, linkDisabled: true },
   { name: 'Watermelon', kind: 'watermelon', height: 2, lat: 33.631339, lon: -117.935118 }
 ];
-const WATERMELON_RADIUS = 8; // metres; slice is 16 m wide
+const WATERMELON_WIDTH = 3; // metres across the flat edge
 const $ = id => document.getElementById(id);
 $('links').innerHTML = SPOTS.map(s =>
   s.linkDisabled
@@ -80,7 +80,7 @@ function berry() {
 
 // Half-disc slice, rind curving along the bottom; group origin is the lowest point
 function watermelon() {
-  const R = WATERMELON_RADIUS, g = new THREE.Group();
+  const R = 8, g = new THREE.Group(); // modelled 16 m wide, then scaled down below
   const layer = (r, depth, color) => {
     const s = new THREE.Shape();
     s.absArc(0, 0, r, Math.PI, Math.PI * 2, false);
@@ -104,6 +104,7 @@ function watermelon() {
     seed.rotation.z = (Math.random() - 0.5) * 1.2;
     g.add(seed);
   }
+  g.scale.setScalar(WATERMELON_WIDTH / (2 * R)); // keeps the lowest point at its anchor height
   return g;
 }
 
